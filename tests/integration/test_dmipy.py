@@ -13,7 +13,7 @@ as simulating signal using the same pure dmipy model and scheme.
 3.) When computing the Jacobian through the finite differences method we get a result that agrees with analytical
  methods.
 """
-from copy import copy
+from copy import copy, deepcopy
 from typing import Dict
 
 import numpy as np
@@ -165,6 +165,20 @@ class TestModelSchemeIntegration:
         # testing if the values are the same for all parameters
         for value, expected_value in zip(result.values(), expected_mt.values()):
             np.testing.assert_allclose(value, expected_value, rtol=0.01)
+
+    def test_fit_includes_s0_when_enabled(self):
+        model = deepcopy(self.stick_model_wrapped)
+        model[BASE_SIGNAL_KEY].fit_flag = True
+        signal = 2.5 * self.stick_model.simulate_signal(
+            self.acq_scheme, self.parameters
+        )
+
+        fit_result = model.fit(self.acq_wrapped, signal)
+
+        np.testing.assert_allclose(
+            fit_result.fitted_parameters[BASE_SIGNAL_KEY], 2.5, rtol=1e-6
+        )
+        np.testing.assert_allclose(model[BASE_SIGNAL_KEY].value, 2.5, rtol=1e-6)
 
     def test_cascade_decorator(self):
         """

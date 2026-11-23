@@ -102,7 +102,7 @@ def optimize_scheme(scheme: AcquisitionScheme, model: TissueModel,
     check_degrees_of_freedom(scheme, model)
     check_insensitive(scheme, model)
     initial_loss = compute_loss(scheme, model, noise_variance, loss)
-    #check_ill_conditioned(initial_loss)
+    check_ill_conditioned(initial_loss)
 
     # Copying the scheme because acquisition parameters are updated during optimization
     scheme_copy = deepcopy(scheme)
@@ -253,7 +253,7 @@ def warn_early_termination(result: OptimizeResult):
 
 
 def check_ill_conditioned(loss_value: float):
-    if loss_value == ILL_LOSS:
+    if loss_value >= ILL_LOSS:
         raise RuntimeError(
             "Initial AcquisitionScheme error: the initial acquisition scheme results in an ill conditioned Fisher "
             "information matrix, possibly due to model degeneracy. "

@@ -310,4 +310,4 @@ gauss_loss = CrlbLoss(fisher_information_gauss)
 rice_loss = CrlbLoss(fisher_information_rice)
 rice_loss_2 = CrlbLoss(fisher_information_rice_2)
 
-default_loss = gauss_loss
+default_loss = rice_loss_2

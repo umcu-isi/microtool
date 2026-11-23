@@ -1060,6 +1060,45 @@ class RelaxedIsotropicModel(TissueModel):
         return jac[:, self.include_optimize]
 
 
+class IsotropicModel(TissueModel):
+    def fit(self, scheme: AcquisitionScheme, signal: np.ndarray, **fit_options) -> FittedModelCurveFit:
+        raise NotImplementedError()
+
+    def __init__(self, diffusivity: float, s0: float = 1.0):
+        """
+        :param diffusivity: The tissue diffusivity in [mm² / s]
+        :param s0: signal at the zeroth measurement [dimensionless]
+        """
+        super().__init__({
+            DIFFUSIVITY_KEY: TissueParameter(value=diffusivity, scale=diffusivity),
+            BASE_SIGNAL_KEY: TissueParameter(value=s0, scale=s0, optimize=True),
+        })
+
+    def __call__(self, scheme: ReducedDiffusionScheme) -> np.ndarray:
+        # The signal equation for this model S = S0 * exp(-b * D)
+        bvalues = scheme.b_values
+
+
+        b_d = np.exp(-bvalues * self[DIFFUSIVITY_KEY].value)
+        return self[BASE_SIGNAL_KEY].value * b_d
+
+    def scaled_jacobian(self, scheme: ReducedDiffusionScheme) -> np.ndarray:
+        # Acquisition parameters
+        bvalues = scheme.b_values
+
+        # Tissue model parameters
+        d = self[DIFFUSIVITY_KEY].value
+        s0 = self[BASE_SIGNAL_KEY].value
+
+        # Exponents
+        b_d = np.exp(-bvalues * d)
+
+        jac = np.array([
+            (-bvalues * s0 * b_d) * self[DIFFUSIVITY_KEY].scale,
+            (b_d) * self[BASE_SIGNAL_KEY].scale,
+        ]).T
+        return jac[:, self.include_optimize]
+
 class FittedModel(ABC):
     @abstractmethod
     def print_fit_information(self) -> None:

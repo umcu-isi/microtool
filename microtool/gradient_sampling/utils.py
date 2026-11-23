@@ -122,6 +122,31 @@ def plot_shells_projected(shells: List[np.ndarray]) -> None:
     ax.plot_surface(*make_sphere(1), alpha=0.2, color='gray')
     plt.tight_layout()
 
+def plot_shells_2d(shells):
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4.5), subplot_kw={'projection': None})
+    ax1.remove()
+    ax1 = fig.add_subplot(1, 2, 1, projection="mollweide")
+    
+    ax2.add_patch(plt.Circle((0, 0), np.sqrt(2), fill=False))
+    ax2.set(xlim=(-1.5, 1.5), ylim=(-1.5, 1.5), aspect="equal")
+    ax2.axis("off")
+
+    for i, vecs in enumerate(shells):
+        v = vecs / np.linalg.norm(vecs, axis=1, keepdims=True)
+        
+        # 1. Mollweide (+g filled, -g open)
+        ax1.scatter(np.arctan2(v[:, 1], v[:, 0]), np.arcsin(np.clip(v[:, 2], -1, 1)), label=f"Shell {i+1}")
+        ax1.scatter(np.arctan2(-v[:, 1], -v[:, 0]), np.arcsin(np.clip(-v[:, 2], -1, 1)), facecolors="none", edgecolors=f"C{i}")
+        
+        # 2. Folded Lambert Disk
+        vf = np.where(v[:, 2:3] < 0, -v, v)
+        d = np.sqrt(1 + vf[:, 2])
+        ax2.scatter(vf[:, 0] / d, vf[:, 1] / d)
+
+    ax1.grid(True)
+    ax1.legend(loc="lower left", fontsize=8)
+    plt.tight_layout()
+    plt.show()
 
 def plot_vectors(vectors: np.ndarray, title: str) -> None:
     """

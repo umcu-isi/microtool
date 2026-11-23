@@ -250,7 +250,13 @@ class DmipyMultiTissueModel(TissueModel):
 
         result = self._model.fit(dmipy_scheme, signal, **fit_options)
 
-        return FittedDmipyModel(self, result)
+        fit_s0 = self[BASE_SIGNAL_KEY].fit_flag
+        if fit_s0:
+            fitted_s0 = np.asarray(result.S0, dtype=float)
+            if fitted_s0.size == 1:
+                self[BASE_SIGNAL_KEY].value = float(fitted_s0.item())
+
+        return FittedDmipyModel(self, result, include_s0=fit_s0)
 
     def set_initial_parameters(self, parameters: Dict[str, np.ndarray]) -> None:
         """
@@ -314,11 +320,17 @@ class DmipyMultiTissueModel(TissueModel):
 
 
 class FittedDmipyModel(FittedModel):
-    def __init__(self, dmipymodel: DmipyMultiTissueModel, dmipyfitresult: FittedMultiCompartmentModel):
+    def __init__(
+        self,
+        dmipymodel: DmipyMultiTissueModel,
+        dmipyfitresult: FittedMultiCompartmentModel,
+        include_s0: bool = False,
+    ):
         # storing microtool model
         self._model = dmipymodel
         # storing dmipy fit result
         self.dmipyfitresult = dmipyfitresult
+        self._include_s0 = include_s0
 
     @property
     def fitted_parameters(self) -> Dict[str, np.ndarray]:
@@ -327,7 +339,12 @@ class FittedDmipyModel(FittedModel):
         dmipy_pars = self.dmipyfitresult.fitted_parameters
 
         # Get the correct dict formatting from the tissue model.
-        return get_microtool_parameters(self._model.dmipy_model, dmipy_pars)
+        parameters = get_microtool_parameters(self._model.dmipy_model, dmipy_pars)
+        if self._include_s0:
+            parameters[BASE_SIGNAL_KEY] = np.asarray(
+                self.dmipyfitresult.S0
+            ).squeeze()
+        return parameters
 
     @property
     def print_fit_information(self) -> Optional[dict]:
