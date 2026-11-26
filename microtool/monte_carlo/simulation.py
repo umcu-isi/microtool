@@ -23,7 +23,7 @@ class MonteCarloSimulation:
     _result = None
 
     def __init__(self, scheme: AcquisitionScheme, model: TissueModel, noise_distribution: rv_continuous_frozen,
-                 n_sim: int, fit_options: dict = None, random_state: Optional[int] = None):
+                 n_sim: int, fit_options: dict = None, random_state: Optional[int] = None, rician = False):
         """
         Handles the running and saving of a monte carlo simulation. Has setters for relevant parameters such that object
         can be reused for simulation with a different control parameter.
@@ -39,6 +39,7 @@ class MonteCarloSimulation:
         self._n_sim = n_sim
         self._noise_distribution = noise_distribution
         self._random_state = random_state
+        self._rician = rician
         if fit_options is None:
             self._fit_options = {}
         else:
@@ -89,25 +90,34 @@ class MonteCarloSimulation:
         signal = self._model(self._scheme)
 
         result = []
+
+        # Create the random generator once, outside the loop (None gives unseeded draws)
+        if self._random_state is not None and not hasattr(self, "_rng"):
+            self._rng = np.random.default_rng(self._random_state)
+        rng = getattr(self, "_rng", None) if self._random_state is not None else None
+
         for _ in tqdm(range(n_sim), desc=f"Starting Monte Carlo with {n_sim} simulations"):
-            # get the noise level by sampling the given distribution for all individual measurements
-            if self._random_state is None:
-                noise_level = sampler.rvs(size=len(signal))
+            if self._rician:
+                # Rician (magnitude) noise: Gaussian noise on the real and imaginary
+                # channels, then take the magnitude. The scale of the noise distribution
+                # is the sigma of each channel.
+                noise_real = sampler.rvs(size=len(signal), random_state=rng)
+                noise_imag = sampler.rvs(size=len(signal), random_state=rng)
+                signal_bar = np.sqrt((signal + noise_real) ** 2 + noise_imag ** 2)
             else:
-                if not hasattr(self, "_rng"):
-                    self._rng = np.random.default_rng(self._random_state)
-                noise_level = sampler.rvs(size=len(signal), random_state=self._rng)
+                # Additive noise drawn from the given distribution
+                noise_level = sampler.rvs(size=len(signal), random_state=rng)
+                signal_bar = signal + noise_level
 
-            # add noise to the 'simulated' signal
-            signal_bar = signal + noise_level
-
-            # Fit the tissuemodel to the noisy data and save resulting parameters (hiding useless print statements
+            # Fit the tissuemodel to the noisy data and save resulting parameters
+            # (hiding useless print statements)
             with HiddenPrints():
                 model_fitted = self._model.fit(self._scheme, signal_bar, **self._fit_options)
 
             parameter_dict = model_fitted.fitted_parameters
             # storing only information of interest namely the parameter values
             result.append(parameter_dict)
+            
         self._result = pd.DataFrame(result).astype('float64')
         return self._result
 

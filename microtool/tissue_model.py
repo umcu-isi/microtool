@@ -302,7 +302,7 @@ class MultiTissueModel(TissueModel):
 
         # Add S0 as a tissue parameter (to be excluded in parameters extraction etc.)
         parameters.update({BASE_SIGNAL_KEY: TissueParameter(value=1.0, scale=1.0, optimize=False, fit_flag=False,
-                                                            fit_bounds=(0.0, 2.0))})
+                                                            fit_bounds=(0.5, 1.5))})
         param_location.update({f"{MODEL_PREFIX}{BASE_SIGNAL_KEY}": param_index})
         self._param_location = param_location
 
@@ -630,7 +630,7 @@ class RelaxationTissueModel(TissueModel):
         parameters[T2_KEY].fit_guess = t2
                
         parameters.update({BASE_SIGNAL_KEY: TissueParameter(value=base_signal, scale=1.0, optimize=False, 
-                                                            fit_flag=False, fit_bounds=(0.0, 2.0))})
+                                                            fit_flag=False, fit_bounds=(0.5, 1.5))})
         
         super().__init__(parameters)
                 

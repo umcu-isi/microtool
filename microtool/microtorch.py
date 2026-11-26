@@ -181,7 +181,7 @@ class MicrotorchTissueModel(TissueModel):
             scale=1.0,
             optimize=False,
             fit_flag=False,
-            fit_bounds=(0.0, 2.0),
+            fit_bounds=(0.5, 1.5),
         )
         self._model = model
         self._model_parameter_names = microtorch_names

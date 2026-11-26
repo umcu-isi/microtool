@@ -5,6 +5,7 @@ from scipy.optimize import OptimizeResult, Bounds, NonlinearConstraint, minimize
 from tqdm.contrib.itertools import product
 from scipy.stats import qmc
 import logging
+import matplotlib.pyplot as plt
 
 
 class Optimizer:
@@ -141,7 +142,7 @@ class SOMA(Optimizer):
     ) -> OptimizeResult:
         self.Nx = len(x0)
         if self.max_fevals is None:
-            self.max_fevals = self.Nx * 10**5
+            self.max_fevals = self.Nx * 10**4
 
         bounds = options["bounds"]
         constraints = options.get("constraints", ())
@@ -306,8 +307,8 @@ class Population:
     # ------------------------------------------------------------------
     # initialization: hit-and-run from a known-feasible point
     # ------------------------------------------------------------------
-    def _initialize_population(self, sz, initial_value=None, burn_in=2000, thin=100,
-                               n_active=None, include_start=True):
+    def _initialize_population(self, sz, initial_value=None, burn_in=1500, thin=150,
+                               n_active=None, include_start=False):
         """
         Random walk inside the feasible region, starting at initial_value.
 

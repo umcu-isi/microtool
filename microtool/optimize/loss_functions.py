@@ -14,8 +14,7 @@ from scipy.special import ive
 # be lost to the numerical method. Allow loosing 1% of 32-bit floating point precision (approx. 5 of 7 digits
 # precision):
 CONDITION_THRESHOLD = 1e-2 / np.finfo(np.float32).eps
-
-# Arbitrary high cost value for ill conditioned matrices
+RELATIVE_TOLERANCE = 1e-2
 ILL_LOSS = 1e30
 
 InformationFunction = Callable[[np.ndarray, np.ndarray, float], np.ndarray]
@@ -23,13 +22,13 @@ InformationFunction = Callable[[np.ndarray, np.ndarray, float], np.ndarray]
 
 def _sum_over_parameter_values(model: TissueModel, evaluate: Callable):
     listed_parameters = [
-        (index, parameter)
-        for index, parameter in enumerate(model.values())
+        (index, name, parameter)
+        for index, (name, parameter) in enumerate(model.items())
         if parameter.value_list is not None
     ]
     if not listed_parameters:
         return evaluate()
-    if any(not parameter.value_list for _, parameter in listed_parameters):
+    if any(not parameter.value_list for _, _, parameter in listed_parameters):
         raise ValueError("TissueParameter.value_list must contain at least one value.")
 
     original_parameters = np.array(model.scaled_parameter_vector, copy=True)
@@ -38,21 +37,24 @@ def _sum_over_parameter_values(model: TissueModel, evaluate: Callable):
             float(cast_to_ndarray(value / parameter.scale))
             for value in parameter.value_list
         ]
-        for _, parameter in listed_parameters
+        for _, _, parameter in listed_parameters
     ]
 
     results = []
     try:
         for values in product(*listed_values):
             scenario_parameters = original_parameters.copy()
-            for (index, _), value in zip(listed_parameters, values):
+            for (index, _, _), value in zip(listed_parameters, values):
                 scenario_parameters[index] = value
 
             if not model.is_valid_scaled_parameters(scenario_parameters):
                 continue
 
             model.set_scaled_parameters(scenario_parameters)
-            results.append(evaluate())
+            
+            loss = evaluate()
+
+            results.append(loss)
     finally:
         model.set_scaled_parameters(original_parameters)
     if not results:
@@ -215,17 +217,25 @@ class CrlbLoss(LossFunction):
         :param noise_var: The noise variance.
         :return: The sum of the lower bounds on the parameter variance or ILL_LOSS
         """
-        # Calculate the Fisher information matrix on the Jacobian.
-        # A properly scaled matrix gives an interpretable condition number and a
-        # more robust inverse.
         information = self.information_func(jac, signal, noise_var)
 
-        # An ill-conditioned information matrix should result in a high loss.
-        if np.linalg.cond(information) > CONDITION_THRESHOLD:
+        # Eigenvalues (ascending), reused for the condition check and the loss.
+        eigvals = np.linalg.eigvalsh(information)
+
+        # Threshold follows the actual dtype instead of assuming float32.
+        eps = np.finfo(np.result_type(information.dtype, np.float32)).eps
+        condition_threshold = RELATIVE_TOLERANCE / eps
+
+        # Singular, indefinite or ill-conditioned information matrix.
+        if (
+            not np.all(np.isfinite(eigvals))
+            or eigvals[0] <= 0
+            or eigvals[-1] / eigvals[0] > condition_threshold
+        ):
             return ILL_LOSS
 
-        # The sum of the inverse of the eigenvalues is equal to the trace of the inverse.
-        return (1 / np.linalg.eigvalsh(information)).sum()
+        # Sum of inverse eigenvalues equals trace of the inverse.
+        return (1.0 / eigvals).sum()
 
     def crlb(self, jac: np.ndarray, signal: np.ndarray, noise_var: float) -> np.ndarray:
         """
