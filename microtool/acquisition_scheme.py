@@ -411,7 +411,7 @@ class DiffusionAcquisitionScheme(AcquisitionScheme):
             # TODO: Change DiffusionPulseMagnitude scale to 1000 or 10000?
             'DiffusionPulseMagnitude': AcquisitionParameters(
                 values=pulse_magnitudes, unit=GRADIENT_UNIT, scale=1. * unit('mT/mm'), symbol="|G|", lower_bound=0.0,
-                upper_bound=0.078 * unit('mT/mm')
+                upper_bound=scanner_parameters.g_max * unit('mT/mm')
             ),
             'DiffusionGradientAnglePhi': AcquisitionParameters(
                 values=phi, unit='rad', scale=1., symbol=r"$\phi$", lower_bound=None, fixed=True
@@ -583,19 +583,19 @@ class DiffusionAcquisitionScheme(AcquisitionScheme):
             g_constraint = NonlinearConstraint(gradient_constraint_fun, 0.0, np.inf, keep_feasible=True)
             constraints["PulseMagnitudeSmallerThanMaxMagnitude"] = g_constraint
 
-        if not (self['DiffusionPulseDuration'].fixed and
-                self['DiffusionPulseInterval'].fixed and
-                self['EchoTime'].fixed):
-            def echo_constraint_fun(x: np.ndarray):
-                # TODO: What is the purpose of updating the parameters here?
-                self.set_scaled_free_parameter_vector(x)
-                echo_time = self._copy_and_update_scaled_parameter("EchoTime", x)
-                t_min = minimal_echo_time(self.b_values, self.scanner_parameters)
+        # if not (self['DiffusionPulseDuration'].fixed and
+        #         self['DiffusionPulseInterval'].fixed and
+        #         self['EchoTime'].fixed):
+        #     def echo_constraint_fun(x: np.ndarray):
+        #         # TODO: What is the purpose of updating the parameters here?
+        #         self.set_scaled_free_parameter_vector(x)
+        #         echo_time = self._copy_and_update_scaled_parameter("EchoTime", x)
+        #         t_min = minimal_echo_time(self.b_values, self.scanner_parameters)
 
-                return (echo_time - t_min) / self['EchoTime'].scale
+        #         return (echo_time - t_min) / self['EchoTime'].scale
 
-            echo_time_constraint = NonlinearConstraint(echo_constraint_fun, 0.0, np.inf, keep_feasible=True)
-            constraints["EchoTimeLargerThanMinEchoTime"] = echo_time_constraint
+        #     echo_time_constraint = NonlinearConstraint(echo_constraint_fun, 0.0, np.inf, keep_feasible=True)
+        #     constraints["EchoTimeLargerThanMinEchoTime"] = echo_time_constraint
 
         if not (
             self['DiffusionPulseDuration'].fixed and
@@ -610,7 +610,8 @@ class DiffusionAcquisitionScheme(AcquisitionScheme):
                 echo_total = total_echo_time(
                     self.scanner_parameters,
                     self.pulse_durations,
-                    self.pulse_intervals
+                    self.pulse_intervals,
+                    self.pulse_magnitude
                 )
 
                 return (echo_time - echo_total) / self['EchoTime'].scale
@@ -1668,8 +1669,37 @@ class DiffusionAcquisitionScheme_OGSE(AcquisitionScheme):
                 )
             )
 
-        return constraints
 
+
+        if not (
+            self['DiffusionPulseDuration'].fixed and
+            self['DiffusionPulseInterval'].fixed and
+            self['EchoTime'].fixed
+            ):
+            def echo_constraint_fun(x: np.ndarray):
+                self.set_scaled_free_parameter_vector(x)
+
+                echo_time = self._copy_and_update_scaled_parameter("EchoTime", x)
+
+                echo_total = total_echo_time(
+                    self.scanner_parameters,
+                    self.pulse_durations,
+                    self.pulse_intervals,
+                    self.pulse_magnitude
+                )
+
+                return (echo_time - echo_total) / self['EchoTime'].scale
+
+            echo_time_constraint = NonlinearConstraint(
+                echo_constraint_fun,
+                0.0,
+                np.inf,
+                keep_feasible=True
+            )
+
+            constraints["EchoTimeLargerThanMinEchoTime"] = echo_time_constraint
+
+        return constraints
     # ------------------------------------------------------------------
     # Fix b0 measurements
     # ------------------------------------------------------------------

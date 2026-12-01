@@ -11,13 +11,13 @@ B_UNIT = 's/mm²'
 B_VAL_LB = 0.0 * unit('s/mm²')
 B_VAL_UB = 3e3 * unit('s/mm²')
 B_VAL_SCALE = 1e3 * unit('s/mm²')
-B_MAX = 25000 * unit('s/mm²')  # TODO: what's the difference in usage with B_VAL_UB?
+B_MAX = 3000 * unit('s/mm²')  # TODO: what's the difference in usage with B_VAL_UB?
 
 GRADIENT_UNIT = 'mT/mm'
 
 PULSE_TIMING_UNIT = 's'
-PULSE_TIMING_LB = 1e-2 * unit('s')
-PULSE_TIMING_UB = 100e-3 * unit('s')
+PULSE_TIMING_LB = 0.5e-2 * unit('s')
+PULSE_TIMING_UB = 90e-3 * unit('s')
 PULSE_TIMING_SCALE = 1e-2 * unit('s')
 MAX_TE = 0.05 * unit('s')
 

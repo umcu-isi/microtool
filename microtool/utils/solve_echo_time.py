@@ -11,6 +11,7 @@ def total_echo_time(
     scanner_parameters: ScannerParameters,
     diffusion_pulse_duration: float,
     diffusion_pulse_interval: float,
+    gradient_strength: float,
 ):
     """
     Calculate the minimum echo time in seconds, including diffusion
@@ -32,6 +33,7 @@ def total_echo_time(
     """
     g_max = scanner_parameters.g_max
     t90 = scanner_parameters.t_90
+    t_half = scanner_parameters.t_half
     t180 = scanner_parameters.t_180
     s_max = scanner_parameters.s_max
 
@@ -41,6 +43,7 @@ def total_echo_time(
         t90
         + diffusion_pulse_interval
         + diffusion_pulse_duration
+        + t_half
     )
 
     return te_min

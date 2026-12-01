@@ -321,7 +321,7 @@ def pulse_magnitude_from_b_value_OGSE(b_values: Union[np.ndarray, float],
     denominator = term_1 + term_2 + term_3 + term_4 + term_5
 
     g_magnitude = np.sqrt(b_values / denominator) / GAMMA
-
+    print(g_magnitude)
     if np.any(g_magnitude > scanner_parameters.g_max):
         raise ValueError("Required gradient magnitude exceeds scanner maximum gradient (g_max).")
 
