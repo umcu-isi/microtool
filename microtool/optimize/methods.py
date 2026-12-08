@@ -108,7 +108,7 @@ class SOMA(Optimizer):
     def __init__(
         self,
         population_sz: int = 50,
-        max_migrations: int = 1,
+        max_migrations: int = 500,
         max_fevals=None,
         PRT: float = 0.7,
         path_length: float = 3.0,

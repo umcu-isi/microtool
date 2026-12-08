@@ -17,7 +17,7 @@ GRADIENT_UNIT = 'mT/mm'
 
 PULSE_TIMING_UNIT = 's'
 PULSE_TIMING_LB = 0.1e-2 * unit('s')
-PULSE_TIMING_UB = 90e-3 * unit('s')
+PULSE_TIMING_UB = 200e-3 * unit('s')
 PULSE_TIMING_SCALE = 1e-2 * unit('s')
 MAX_TE = 0.05 * unit('s')
 
