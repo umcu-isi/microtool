@@ -1333,7 +1333,7 @@ class DiffusionAcquisitionScheme_OGSE(AcquisitionScheme):
                     scale=1.0 * unit("mT/mm"),
                     symbol="|G|",
                     lower_bound=0.0,
-                    upper_bound=5e3 * unit("mT/mm"),
+                    upper_bound=0.528 * unit("mT/mm"),
                     fixed=False,
                 ),
                 "Periods": AcquisitionParameters(

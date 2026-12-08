@@ -17,6 +17,7 @@ import numpy as np
 from numpy.random import default_rng
 from scipy.optimize import minimize, Bounds, OptimizeResult, curve_fit, differential_evolution, LinearConstraint, \
     basinhopping, least_squares
+from scipy.special import i0e
 from tabulate import tabulate
 
 from .acquisition_scheme import AcquisitionScheme, InversionRecoveryAcquisitionScheme, EchoScheme, \
@@ -291,11 +292,17 @@ class MultiTissueModel(TissueModel):
             if sum(volume_fractions) != 1.:
                 raise ValueError("Volume fractions dont sum to 1")
 
-            # The 0th volume fractions is defined as 1 - the others so we mark it to be excluded from fitting
+            # The last volume fraction is defined as 1 - the others, so exclude it from fitting
+            last_idx = len(volume_fractions) - 1
             for i, vf in enumerate(volume_fractions):
                 parameters.update({
-                    f"{VOLUME_FRACTION_PREFIX}{i}": TissueParameter(value=vf, scale=1., fit_bounds=(0.0, 1.0),
-                                                                    fit_flag=False if i == 0 else True)
+                    f"{VOLUME_FRACTION_PREFIX}{i}": TissueParameter(
+                        value=vf,
+                        scale=1.0,
+                        fit_bounds=(0.0, 1.0),
+                        fit_flag=(i != last_idx),
+                        optimize=(i != last_idx),
+                    )
                 })
                 param_location.update({f"{VOLUME_FRACTION_PREFIX}{i}": param_index})
                 param_index += 1
@@ -581,11 +588,11 @@ class MultiTissueModel(TissueModel):
         mat = []
         for name in np.array(self.parameter_names)[self.include_fit]:
             if name.startswith(VOLUME_FRACTION_PREFIX):
-                mat.append(1)
+                scale = float(getattr(self[name].scale, "magnitude", self[name].scale))
+                mat.append(scale)
             else:
-                mat.append(0)
-        return LinearConstraint(mat, 0, 1, keep_feasible=False)
-
+                mat.append(0.0)
+        return LinearConstraint(mat, 0.0, 1.0, keep_feasible=False)
     @property
     def volume_fractions(self) -> np.ndarray:
         """
@@ -1218,3 +1225,12 @@ def fit_cost(fit_parameter_vector, signal, scheme, model: TissueModel):
     predicted_signal = model(scheme)
     square_diff = (signal - predicted_signal) ** 2
     return np.sum(square_diff)
+
+
+
+def fit_cost_rician(fit_parameter_vector, signal, scheme, model, sigma):
+    model.set_scaled_fit_parameters(fit_parameter_vector)
+    predicted = model(scheme)
+    x = signal * predicted / sigma**2
+    # log I0(x) = log(i0e(x)) + x, so the x term cancels against the cross term in the square
+    return np.sum((signal - predicted) ** 2 / (2 * sigma**2) - np.log(i0e(x)))

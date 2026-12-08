@@ -5,13 +5,18 @@ from copy import deepcopy
 from typing import Dict, List, Optional, Union, Tuple, Sequence
 
 import numpy as np
-from dmipy_fit.core.acquisition_scheme import DmipyAcquisitionScheme, acquisition_scheme_from_bvalues
+from dmipy_fit.core.acquisition_scheme import (
+    AcquisitionScheme as DmipyAcquisitionSchemeWithWaveform,
+    DmipyAcquisitionScheme,
+    acquisition_scheme_from_bvalues,
+)
 from dmipy_fit.core.fitted_modeling_framework import FittedMultiCompartmentModel
 from dmipy_fit.core.modeling_framework import ModelProperties as SingleDmipyModel
 from dmipy_fit.core.modeling_framework import MultiCompartmentModel
 
 from .acquisition_scheme import DiffusionAcquisitionScheme, \
-    DiffusionAcquisitionSchemeBValue, DiffusionAcquisitionSchemeDelta
+    DiffusionAcquisitionSchemeBValue, DiffusionAcquisitionSchemeDelta, \
+    DiffusionAcquisitionScheme_OGSE
 from .constants import BASE_SIGNAL_KEY
 from .scanner_parameters import ScannerParameters, default_scanner
 from .tissue_model import TissueModel, TissueParameter, TissueModelDecorator, FittedModel
@@ -93,33 +98,54 @@ def get_scaled_bounds(bounds: Union[Tuple[List[float]], List[float]],
         return [[bounds[0] * scales, bounds[1] * scales]]
 
 
-def convert_diffusion_scheme2dmipy_scheme(scheme: DiffusionAcquisitionScheme) -> DmipyAcquisitionScheme:
+def convert_diffusion_scheme2dmipy_scheme(
+        scheme: Union[DiffusionAcquisitionScheme, DiffusionAcquisitionSchemeBValue,
+                      DiffusionAcquisitionSchemeDelta, DiffusionAcquisitionScheme_OGSE]) -> DmipyAcquisitionScheme:
     """
     Takes in a scheme from the microtool toolbox and returns a scheme for the dmipy toolbox. It should be noted that the
     dmipy toolbox takes SI unit acquisition parameters only. Therefore we convert the microtool parameters.
-    Additionally, this conversion loses the echo time information!
-    This is due to the fact that dmipy has the notion that echo times are constrained to the same shell.
-    We use a more relaxed approach.
+    OGSE schemes are converted to a waveform-backed dmipy-fit scheme so that their oscillation frequency and gradient
+    waveform are retained. The legacy PGSE conversion remains b-value based.
 
     :param scheme: DiffusionAcquisitionScheme
     :return: DmipyAcquisitionScheme
     """
     if not isinstance(scheme, (DiffusionAcquisitionScheme, DiffusionAcquisitionSchemeBValue, 
-                               DiffusionAcquisitionSchemeDelta)):
+                               DiffusionAcquisitionSchemeDelta, DiffusionAcquisitionScheme_OGSE)):
         raise TypeError(f"scheme is of type {type(scheme)}, we expected an {DiffusionAcquisitionScheme}")
-    # note that dmipy has a different notion of echo times so they are not included in the conversion
-    # Downcast pint-wrapped arrays to plain numpy arrays (during testing).
+    # Downcast pint-wrapped arrays to plain numpy arrays.
+    b_values = cast_to_ndarray(scheme.b_values, unit_str='s/mm²') * 1e6
+    b_vectors = cast_to_ndarray(scheme.b_vectors, unit_str='dimensionless')
+    pulse_durations = cast_to_ndarray(scheme.pulse_durations, unit_str='s')
+    pulse_intervals = cast_to_ndarray(scheme.pulse_intervals, unit_str='s')
+
+    if isinstance(scheme, DiffusionAcquisitionScheme_OGSE):
+        slew_rate = scheme.scanner_parameters.s_max
+        if hasattr(slew_rate, "to"):
+            slew_rate = slew_rate.to("T/m/s").magnitude
+        return DmipyAcquisitionSchemeWithWaveform.from_ogse(
+            b_values,
+            b_vectors,
+            oscillation_frequency=scheme.n_periods / pulse_durations,
+            gradient_duration=pulse_durations,
+            shape="trapezoid",
+            Delta=pulse_intervals,
+            TE=cast_to_ndarray(scheme.echo_times, unit_str='s'),
+            n_t=2000,
+            slew_rate=float(slew_rate),
+        )
+
     return acquisition_scheme_from_bvalues(
-        cast_to_ndarray(scheme.b_values, unit_str='s/mm²') * 1e6,  # Convert from s/mm² to s/m².
-        cast_to_ndarray(scheme.b_vectors, unit_str='dimensionless'),
-        cast_to_ndarray(scheme.pulse_durations, unit_str='s'),
-        cast_to_ndarray(scheme.pulse_intervals, unit_str='s'),
+        b_values,
+        b_vectors,
+        pulse_durations,
+        pulse_intervals,
     )
 
 
 def convert_dmipy_scheme2diffusion_scheme(scheme: DmipyAcquisitionScheme,
                                           scanner_parameters: ScannerParameters = default_scanner) \
-        -> DiffusionAcquisitionScheme:
+        -> Union[DiffusionAcquisitionScheme, DiffusionAcquisitionScheme_OGSE]:
     """
     Takes a scheme from the dmipy toolbox and converts to scheme from microtool toolbox. We convert units since
     microtool has non SI units.
@@ -135,6 +161,20 @@ def convert_dmipy_scheme2diffusion_scheme(scheme: DmipyAcquisitionScheme,
     b_vectors = scheme.gradient_directions
     pulse_durations = scheme.delta * unit('s')
     pulse_intervals = scheme.Delta * unit('s')
+    if isinstance(scheme, DmipyAcquisitionSchemeWithWaveform):
+        ogse_measurements = np.asarray(scheme.oscillation_frequency) > 0
+        if np.any(ogse_measurements):
+            if not np.all(ogse_measurements):
+                raise ValueError("Mixed PGSE/OGSE schemes cannot be represented as a MICROtool diffusion scheme.")
+            return DiffusionAcquisitionScheme_OGSE.from_bvals(
+                b_values,
+                b_vectors,
+                pulse_durations,
+                pulse_intervals,
+                n_periods=np.asarray(scheme.n_oscillation_cycles, dtype=int),
+                echo_times=scheme.TE * unit('s'),
+                scanner_parameters=scanner_parameters,
+            )
     if scheme.TE is None:
         return DiffusionAcquisitionScheme.from_bvals(b_values, b_vectors, pulse_durations, pulse_intervals,
                                                      scanner_parameters=scanner_parameters)
@@ -190,7 +230,8 @@ class DmipyMultiTissueModel(TissueModel):
         self._model = model
         super().__init__(parameters)
 
-    def __call__(self, scheme: DiffusionAcquisitionScheme) -> np.ndarray:
+    def __call__(self, scheme: Union[DiffusionAcquisitionScheme, DiffusionAcquisitionSchemeBValue,
+                                     DiffusionAcquisitionSchemeDelta, DiffusionAcquisitionScheme_OGSE]) -> np.ndarray:
         # Convert the microtool scheme to a dmipy compatible scheme.
         dmipy_scheme = convert_diffusion_scheme2dmipy_scheme(scheme)
 
@@ -245,7 +286,9 @@ class DmipyMultiTissueModel(TissueModel):
                     j += par_size
                 k += par_size
 
-    def fit(self, scheme: DiffusionAcquisitionScheme, signal: np.ndarray, **fit_options) -> FittedDmipyModel:
+    def fit(self, scheme: Union[DiffusionAcquisitionScheme, DiffusionAcquisitionSchemeBValue,
+                                DiffusionAcquisitionSchemeDelta, DiffusionAcquisitionScheme_OGSE],
+            signal: np.ndarray, **fit_options) -> FittedDmipyModel:
         dmipy_scheme = convert_diffusion_scheme2dmipy_scheme(scheme)
 
         result = self._model.fit(dmipy_scheme, signal, **fit_options)

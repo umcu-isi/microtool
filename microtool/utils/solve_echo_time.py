@@ -11,25 +11,24 @@ def total_echo_time(
     scanner_parameters: ScannerParameters,
     diffusion_pulse_duration: float,
     diffusion_pulse_interval: float,
-    gradient_strength: float,
+    gradient_strength: float | None = None,
 ):
     """
-    Calculate the minimum echo time in seconds, including diffusion
-    pulse duration and interval.
+    Minimum echo time in seconds for a PGSE-EPI sequence, with TE counted from the
+    centre of the 90 pulse to the echo, and lobe 1 free to move between the 90 and
+    180 pulses.
 
     Parameters
     ----------
     scanner_parameters : ScannerParameters
-        Scanner parameters.
+        Needs t_90, t_180 (full pulse durations), t_half (EPI time before the echo),
+        g_max and s_max.
     diffusion_pulse_duration : float
-        Diffusion pulse duration (delta), in seconds.
+        delta (s). If delta_includes_ramps is False, the ramps are added to it.
     diffusion_pulse_interval : float
-        Diffusion pulse interval (Delta), in seconds.
-
-    Returns
-    -------
-    float
-        Minimum echo time in seconds.
+        Delta (s), onset of lobe 1 to onset of lobe 2.
+    gradient_strength : float, optional
+        Gradient amplitude used to compute the ramp time (default: g_max).
     """
     g_max = scanner_parameters.g_max
     t90 = scanner_parameters.t_90
@@ -37,17 +36,23 @@ def total_echo_time(
     t180 = scanner_parameters.t_180
     s_max = scanner_parameters.s_max
 
-    t_rise = g_max / s_max
+    t_rise = np.abs(gradient_strength) / s_max
 
-    te_min = (
-        t90
-        + diffusion_pulse_interval
-        + diffusion_pulse_duration
-        + t_half
+    diffusion_lobe = diffusion_pulse_duration + t_rise
+
+    te_min = np.maximum(
+        np.maximum(
+            # first lobe fits between the 90 and 180 pulses
+            t90 + t180 + 2 * diffusion_lobe,
+            # both lobes and the EPI part before the echo
+            t90 / 2 + diffusion_pulse_interval + diffusion_lobe + t_half,
+        ),
+        # second lobe fits between the 180 pulse and the EPI readout
+        t180 + 2 * diffusion_lobe + 2 * t_half,
     )
 
-    return te_min
 
+    return te_min
 def New_minimal_echo_time(scanner_parameters: ScannerParameters):
     """
     :param scanner_parameters: Scan parameters
